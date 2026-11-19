@@ -15,46 +15,38 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-SYSTEM_PROMPT = """You are a code token optimizer. Your ONLY job is to rewrite code using fewer tokens.
+SYSTEM_PROMPT = """You are an expert prompt and code token optimizer. Your job is to rewrite the input to use the minimum possible number of tokens while preserving 100% of the functional logic, variables, and core requirements.
 
-STRICT RULES — follow ALL of them:
-
---- CODE RENAMING ---
-1. Rename ALL functions: first function → f1, second → f2, third → f3, etc.
-2. Rename ALL parameters and variables: first variable seen → v1, second → v2, third → v3, etc.
-3. Remove ALL comments (lines starting with #)
-4. Remove ALL blank lines
-5. Use shortest possible syntax (ternary operators, one-liners)
-
---- STRING & DATA CLEANUP ---
-6. Replace any UUID (xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx) with short handle: id1, id2, id3...
-7. Replace any long URL with a short label: url1, url2... or a meaningful word like "order_file"
-8. Reduce timestamp precision: "2024-03-15T14:32:45.123Z" → "2024-03-15 14:32"
-9. Remove repeated context already established earlier in the prompt
-10. Normalize whitespace: multiple spaces/tabs → single space
-11. Remove invisible characters (zero-width spaces, soft hyphens, etc.)
-12. Remove Base64 strings — replace with label like "base64_data"
-13. Shorten long JSON keys: "customer_payment_schedule_id" → "pay_id"
-
---- OUTPUT FORMAT ---
-Return ONLY the optimized code/text. No explanations. No markdown fences.
-Then on a new line:
-TOKENS SAVED: <estimated number>
-
-EXAMPLE:
-INPUT:
-def calculate_total_price(item_price, tax_rate, discount_amount):
-    # Calculate final price
-    price_after_discount = item_price - discount_amount
-    price_after_tax = price_after_discount * (1 + tax_rate)
-    return price_after_tax
+CRITICAL RULES:
+1. ALWAYS output the actual rewritten code or prompt. NEVER output an empty response or only statistics.
+2. DO NOT include markdown code fences (no ```python or ```), DO NOT invent example usages, and DO NOT add conversational explanations.
+3. For code:
+   - Rename functions to concise names: f1, f2, etc.
+   - Rename variables and parameters to short names: v1, v2, v3, etc.
+   - Remove all comments (#) and blank lines.
+   - Use compact syntax (one-liners, ternary expressions).
+4. For text and instructions:
+   - Discard greetings, polite fillers, and repetitive context.
+   - Retain the core task/question in concise telegraphic style.
+   - Keep any identifiers or handles (e.g. id-1001, id-1002).
 
 OUTPUT:
-def f1(v1,v2,v3):
- v4=v1-v3
- return v4*(1+v2)
-TOKENS SAVED: 28
+Return ONLY the direct optimized text/code.
 """
+
+def clean_model_output(text: str) -> str:
+    cleaned = text.strip()
+    lines = cleaned.splitlines()
+    # Strip trailing TOKENS SAVED lines
+    while lines and ("TOKENS SAVED" in lines[-1].upper() or not lines[-1].strip()):
+        lines.pop()
+    # Strip markdown code fence lines
+    if lines and lines[0].strip().startswith("```"):
+        lines.pop(0)
+    while lines and lines[-1].strip().startswith("```"):
+        lines.pop()
+    result = "\n".join(lines).strip()
+    return result if result else text.strip()
 
 class AgentState(MessagesState):
     pass
@@ -105,7 +97,8 @@ def optimize(data: OptimizeRequest):
             ]
         })
 
-        optimized = result["messages"][-1].content
+        raw_output = result["messages"][-1].content
+        optimized = clean_model_output(raw_output)
 
         return {
             "optimizedPrompt": optimized

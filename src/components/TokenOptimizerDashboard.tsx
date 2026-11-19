@@ -93,24 +93,29 @@ const [aiLoading, setAiLoading] = useState(false);
     optTokensEstimate: number;
   } | null>(null);
   const handleAIOptimize = async (e: React.FormEvent) => {
-  e.preventDefault();
-  setAiLoading(true);
-  setAiResult(null);
-  try {
-    const res = await fetch("http://127.0.0.1:8000/optimize", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ prompt: aiPrompt }),
-    });
-    if (!res.ok) throw new Error("Server error");
-    const data = await res.json();
-    setAiResult(data.optimizedPrompt);
-  } catch (err) {
-    setAiResult("❌ Error: could not reach AI server. Is uvicorn running?");
-  } finally {
-    setAiLoading(false);
-  }
-};
+    e.preventDefault();
+    setAiLoading(true);
+    setAiResult(null);
+    try {
+      const res = await fetch("http://127.0.0.1:8000/optimize", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt: aiPrompt }),
+      });
+      if (!res.ok) {
+        const errJson = await res.json().catch(() => ({}));
+        throw new Error(errJson.detail || `Server error (${res.status})`);
+      }
+      const data = await res.json();
+      setAiResult(data.optimizedPrompt);
+    } catch (err: unknown) {
+      setAiResult(
+        `❌ Error: ${err instanceof Error ? err.message : "could not reach AI server. Is uvicorn running?"}`
+      );
+    } finally {
+      setAiLoading(false);
+    }
+  };
   // Moteur d'optimisation options
   const [options, setOptions] = useState({
     replaceUuids: true,

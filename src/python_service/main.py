@@ -59,8 +59,25 @@ TOKENS SAVED: 28
 class AgentState(MessagesState):
     pass
 
+def get_ollama_model():
+    import urllib.request, json
+    try:
+        with urllib.request.urlopen("http://localhost:11434/api/tags", timeout=2) as resp:
+            data = json.loads(resp.read().decode())
+            names = [m.get("name") for m in data.get("models", [])]
+            for preferred in ["qwen2.5-coder:7b", "qwen2.5:1.5b", "qwen2.5:latest"]:
+                if preferred in names:
+                    return preferred
+            if names:
+                return names[0]
+    except Exception:
+        pass
+    return "qwen2.5:1.5b"
+
+SELECTED_MODEL = get_ollama_model()
+
 llm = ChatOllama(
-    model="qwen2.5-coder:7b",
+    model=SELECTED_MODEL,
     base_url="http://localhost:11434",
     temperature=0.0,
 )

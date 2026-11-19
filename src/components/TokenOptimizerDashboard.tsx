@@ -9,6 +9,7 @@ export interface Model {
   id: string;
   name: string;
   provider: string;
+  price: number;
 }
 
 export interface OptimizationSession {
@@ -59,7 +60,8 @@ export default function TokenOptimizerDashboard({
   initialUsers = [],
   currentUser,
 }: TokenOptimizerProps) {
-  const [sessions, setSessions] = useState<OptimizationSession[]>(initialSessions);
+  const [sessions, setSessions] =
+    useState<OptimizationSession[]>(initialSessions);
   const [users, setUsers] = useState<UserData[]>(initialUsers);
   const [selectedModelId, setSelectedModelId] = useState(models[0]?.id || "");
   const [language, setLanguage] = useState("English");
@@ -71,10 +73,16 @@ export default function TokenOptimizerDashboard({
   >(currentUser.isAdmin ? "admin-analytics" : "optimizer");
 
   const [copied, setCopied] = useState(false);
-  const [selectedUserIdForLogs, setSelectedUserIdForLogs] = useState<string | null>(null);
-
+  const [selectedUserIdForLogs, setSelectedUserIdForLogs] = useState<
+    string | null
+  >(null);
+  const [aiPrompt, setAiPrompt] = useState("");
+const [aiResult, setAiResult] = useState<string | null>(null);
+const [aiLoading, setAiLoading] = useState(false);
   // User quotas
-  const [userTokensUsed, setUserTokensUsed] = useState(currentUser.tokensUsed || 0);
+  const [userTokensUsed, setUserTokensUsed] = useState(
+    currentUser.tokensUsed || 0,
+  );
   const userTokenQuota = currentUser.tokenQuota || 10000;
 
   const [lastResult, setLastResult] = useState<{
@@ -84,7 +92,25 @@ export default function TokenOptimizerDashboard({
     rawTokensEstimate: number;
     optTokensEstimate: number;
   } | null>(null);
-
+  const handleAIOptimize = async (e: React.FormEvent) => {
+  e.preventDefault();
+  setAiLoading(true);
+  setAiResult(null);
+  try {
+    const res = await fetch("http://127.0.0.1:8000/optimize", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ prompt: aiPrompt }),
+    });
+    if (!res.ok) throw new Error("Server error");
+    const data = await res.json();
+    setAiResult(data.optimizedPrompt);
+  } catch (err) {
+    setAiResult("❌ Error: could not reach AI server. Is uvicorn running?");
+  } finally {
+    setAiLoading(false);
+  }
+};
   // Moteur d'optimisation options
   const [options, setOptions] = useState({
     replaceUuids: true,
@@ -147,11 +173,22 @@ export default function TokenOptimizerDashboard({
     setActiveTab("admin-logs");
   }
 
-  const totalTokensSaved = sessions.reduce((acc, s) => acc + (s.tokensSaved || 0), 0);
-  const avgSavings = sessions.length > 0 ? Math.round(totalTokensSaved / sessions.length) : 0;
+  const totalTokensSaved = sessions.reduce(
+    (acc, s) => acc + (s.tokensSaved || 0),
+    0,
+  );
+  const totalMoneySaved = sessions.reduce(
+    (acc, s) => acc + ((s.tokensSaved || 0) / 1000) * (s.model?.price || 0),
+    0,
+  );
+  const avgSavings =
+    sessions.length > 0 ? Math.round(totalTokensSaved / sessions.length) : 0;
 
   // Quota percentage for regular user
-  const userQuotaPct = Math.min(100, Math.round((userTokensUsed / Math.max(1, userTokenQuota)) * 100));
+  const userQuotaPct = Math.min(
+    100,
+    Math.round((userTokensUsed / Math.max(1, userTokenQuota)) * 100),
+  );
   const isNearQuota = userQuotaPct >= 80;
   const isOverQuota = userQuotaPct >= 100;
 
@@ -161,10 +198,14 @@ export default function TokenOptimizerDashboard({
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
         <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5 shadow-lg backdrop-blur-sm">
           <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-            {currentUser.isAdmin ? "Total Sessions Traitées" : "Sessions Réalisées"}
+            {currentUser.isAdmin
+              ? "Total Sessions Traitées"
+              : "Sessions Réalisées"}
           </p>
           <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-3xl font-extrabold text-white">{sessions.length}</span>
+            <span className="text-3xl font-extrabold text-white">
+              {sessions.length}
+            </span>
             <span className="text-xs text-slate-500">requêtes</span>
           </div>
         </div>
@@ -186,18 +227,21 @@ export default function TokenOptimizerDashboard({
             Gain Moyen / Requête
           </p>
           <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-3xl font-extrabold text-cyan-300">~{avgSavings}</span>
+            <span className="text-3xl font-extrabold text-cyan-300">
+              ~{avgSavings}
+            </span>
             <span className="text-xs text-cyan-400/80">tokens / prompt</span>
           </div>
         </div>
 
-        <div className="rounded-2xl border border-indigo-500/30 bg-indigo-950/20 p-5 shadow-lg backdrop-blur-sm">
+        <div className="rounded-2xl border border-indigo-500/30 bg-indigo-950/20 p-5 shadow-lg">
           <p className="text-xs font-semibold uppercase tracking-wider text-indigo-400">
-            Économie Estimée ($)
+            Argent Économisé
           </p>
+
           <div className="mt-2 flex items-baseline gap-2">
             <span className="text-3xl font-extrabold text-indigo-300">
-              ${((totalTokensSaved / 1000) * 0.005).toFixed(3)}
+              ${totalMoneySaved.toFixed(2)}
             </span>
             <span className="text-xs text-indigo-400/80">USD</span>
           </div>
@@ -268,7 +312,10 @@ export default function TokenOptimizerDashboard({
 
       {/* TAB 1: ADMIN ANALYTICS & CHARTS */}
       {currentUser.isAdmin && activeTab === "admin-analytics" && (
-        <AdminAnalyticsCharts users={users} sessions={sessions as LogSessionItem[]} />
+        <AdminAnalyticsCharts
+          users={users}
+          sessions={sessions as LogSessionItem[]}
+        />
       )}
 
       {/* TAB 2: ADMIN USER MANAGEMENT */}
@@ -277,9 +324,13 @@ export default function TokenOptimizerDashboard({
           users={users}
           onUserCreated={(newUser) => setUsers([newUser, ...users])}
           onUserUpdated={(updatedUser) =>
-            setUsers(users.map((u) => (u.id === updatedUser.id ? updatedUser : u)))
+            setUsers(
+              users.map((u) => (u.id === updatedUser.id ? updatedUser : u)),
+            )
           }
-          onUserDeleted={(deletedId) => setUsers(users.filter((u) => u.id !== deletedId))}
+          onUserDeleted={(deletedId) =>
+            setUsers(users.filter((u) => u.id !== deletedId))
+          }
           onViewUserLogs={handleViewUserLogs}
         />
       )}
@@ -290,7 +341,9 @@ export default function TokenOptimizerDashboard({
           sessions={sessions as LogSessionItem[]}
           selectedUserId={selectedUserIdForLogs}
           onClearUserFilter={() => setSelectedUserIdForLogs(null)}
-          onSessionDeleted={(delId) => setSessions(sessions.filter((s) => s.id !== delId))}
+          onSessionDeleted={(delId) =>
+            setSessions(sessions.filter((s) => s.id !== delId))
+          }
         />
       )}
 
@@ -306,8 +359,10 @@ export default function TokenOptimizerDashboard({
                 </span>
                 <span className="font-mono text-slate-200">
                   {userTokensUsed.toLocaleString()} /{" "}
-                  <strong className="text-indigo-300">{userTokenQuota.toLocaleString()}</strong> tokens
-                  ({userQuotaPct}%)
+                  <strong className="text-indigo-300">
+                    {userTokenQuota.toLocaleString()}
+                  </strong>{" "}
+                  tokens ({userQuotaPct}%)
                 </span>
               </div>
               <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-800">
@@ -316,15 +371,16 @@ export default function TokenOptimizerDashboard({
                     isOverQuota
                       ? "bg-red-500"
                       : isNearQuota
-                      ? "bg-amber-400"
-                      : "bg-gradient-to-r from-emerald-500 to-indigo-500"
+                        ? "bg-amber-400"
+                        : "bg-gradient-to-r from-emerald-500 to-indigo-500"
                   }`}
                   style={{ width: `${userQuotaPct}%` }}
                 />
               </div>
               {isOverQuota && (
                 <p className="mt-2 text-xs text-red-400">
-                  ⚠️ Votre quota est épuisé. Veuillez contacter votre administrateur pour augmenter votre limite.
+                  ⚠️ Votre quota est épuisé. Veuillez contacter votre
+                  administrateur pour augmenter votre limite.
                 </p>
               )}
             </div>
@@ -339,7 +395,8 @@ export default function TokenOptimizerDashboard({
                     <span>🚀</span> Fast Token Optimisation Method
                   </h2>
                   <p className="text-xs text-slate-400 mt-0.5">
-                    Supprime le bruit, les UUIDs et les structures de prompt verbeuses
+                    Supprime le bruit, les UUIDs et les structures de prompt
+                    verbeuses
                   </p>
                 </div>
 
@@ -394,7 +451,7 @@ export default function TokenOptimizerDashboard({
                       type="button"
                       onClick={() =>
                         setRawPrompt(
-                          "Can you please help me to write a very detailed and comprehensive summary of customer order 550e8400-e29b-41d4-a716-446655440000 registered at 2024-03-15T14:32:45.123Z with attachment https://files.s3.amazonaws.com/orders/report_final.json?X-Amz-Signature=abc123longtoken987654321..."
+                          "Can you please help me to write a very detailed and comprehensive summary of customer order 550e8400-e29b-41d4-a716-446655440000 registered at 2024-03-15T14:32:45.123Z with attachment https://files.s3.amazonaws.com/orders/report_final.json?X-Amz-Signature=abc123longtoken987654321...",
                         )
                       }
                       className="text-[11px] text-indigo-400 hover:text-indigo-300 underline"
@@ -427,11 +484,72 @@ export default function TokenOptimizerDashboard({
                     disabled={loading}
                     className="rounded-lg bg-gradient-to-r from-indigo-600 to-cyan-500 px-6 py-2.5 text-xs font-bold text-white shadow-lg shadow-indigo-600/30 hover:opacity-90 transition disabled:opacity-50"
                   >
-                    {loading ? "Optimisation en cours..." : "✨ Optimiser les Tokens"}
+                    {loading
+                      ? "Optimisation en cours..."
+                      : "✨ Optimiser les Tokens"}
                   </button>
                 </div>
               </form>
+              {/* AI Optimizer Form */}
+              <form onSubmit={handleAIOptimize} className="space-y-4 mt-6 border-t border-slate-700 pt-6">
+                <div>
+                  <div className="flex justify-between items-center mb-1.5">
+                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-400">
+                      AI Optimizer (LLM) :
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setAiPrompt(
+                          "def calculate_total_price(item_price, tax_rate, discount_amount):\n    # Calculate final price\n    price_after_discount = item_price - discount_amount\n    price_after_tax = price_after_discount * (1 + tax_rate)\n    return price_after_tax",
+                        )
+                      }
+                      className="text-[11px] text-indigo-400 hover:text-indigo-300 underline"
+                    >
+                      Exemple de code
+                    </button>
+                  </div>
+                  <textarea
+                    required
+                    rows={6}
+                    value={aiPrompt}
+                    onChange={(e) => setAiPrompt(e.target.value)}
+                    placeholder="Collez votre code ou prompt ici pour optimisation IA..."
+                    className="w-full rounded-xl border border-slate-700 bg-slate-950/80 p-3.5 font-mono text-xs text-slate-200 placeholder-slate-600 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                  />
+                </div>
 
+                {/* AI Result */}
+                {aiResult && (
+                  <div className="rounded-xl border border-slate-700 bg-slate-900 p-4">
+                    <p className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">
+                      Résultat AI :
+                    </p>
+                    <pre className="font-mono text-xs text-green-400 whitespace-pre-wrap break-all">
+                      {aiResult}
+                    </pre>
+                  </div>
+                )}
+
+                <div className="flex justify-end gap-3 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAiPrompt("");
+                      setAiResult(null);
+                    }}
+                    className="rounded-lg border border-slate-700 px-4 py-2 text-xs font-semibold text-slate-400 hover:text-white hover:bg-slate-800 transition"
+                  >
+                    Effacer
+                  </button>
+                  <button
+                    disabled={aiLoading}
+                    className="rounded-lg bg-gradient-to-r from-violet-600 to-pink-500 px-6 py-2.5 text-xs font-bold text-white shadow-lg shadow-violet-600/30 hover:opacity-90 transition disabled:opacity-50"
+                  >
+                    {aiLoading ? "Analyse en cours..." : "🤖 Optimiser avec IA"}
+                  </button>
+                </div>
+              </form>        
               {/* Résultat optimisé */}
               {lastResult && (
                 <div className="rounded-xl border border-indigo-500/30 bg-slate-950 p-5 space-y-3">
@@ -461,15 +579,20 @@ export default function TokenOptimizerDashboard({
 
                   <div className="flex items-center justify-between text-[11px] text-slate-500 pt-1">
                     <span>
-                      Tokens avant : <strong>{lastResult.rawTokensEstimate}</strong>
+                      Tokens avant :{" "}
+                      <strong>{lastResult.rawTokensEstimate}</strong>
                     </span>
                     <span>
                       Tokens après :{" "}
-                      <strong className="text-emerald-400">{lastResult.optTokensEstimate}</strong>
+                      <strong className="text-emerald-400">
+                        {lastResult.optTokensEstimate}
+                      </strong>
                     </span>
                     <span>
                       Économie :{" "}
-                      <strong className="text-cyan-400">+{lastResult.tokensSaved} tokens</strong>
+                      <strong className="text-cyan-400">
+                        +{lastResult.tokensSaved} tokens
+                      </strong>
                     </span>
                   </div>
                 </div>
@@ -482,7 +605,8 @@ export default function TokenOptimizerDashboard({
                 <span>⚙️</span> Techniques Actives
               </h3>
               <p className="text-xs text-slate-400">
-                Personnalisez les filtres appliqués lors de la compression de vos requêtes :
+                Personnalisez les filtres appliqués lors de la compression de
+                vos requêtes :
               </p>
 
               <div className="space-y-2.5 text-xs text-slate-300">
@@ -490,11 +614,15 @@ export default function TokenOptimizerDashboard({
                   <input
                     type="checkbox"
                     checked={options.replaceUuids}
-                    onChange={(e) => setOptions({ ...options, replaceUuids: e.target.checked })}
+                    onChange={(e) =>
+                      setOptions({ ...options, replaceUuids: e.target.checked })
+                    }
                     className="rounded text-indigo-600 mt-0.5"
                   />
                   <div>
-                    <span className="font-semibold block text-slate-200">UUIDs → Short IDs</span>
+                    <span className="font-semibold block text-slate-200">
+                      UUIDs → Short IDs
+                    </span>
                     <span className="text-[11px] text-slate-500">
                       Remplace les UUID 36 car. par des handles courts
                     </span>
@@ -505,11 +633,15 @@ export default function TokenOptimizerDashboard({
                   <input
                     type="checkbox"
                     checked={options.shortenUrls}
-                    onChange={(e) => setOptions({ ...options, shortenUrls: e.target.checked })}
+                    onChange={(e) =>
+                      setOptions({ ...options, shortenUrls: e.target.checked })
+                    }
                     className="rounded text-indigo-600 mt-0.5"
                   />
                   <div>
-                    <span className="font-semibold block text-slate-200">Raccourcir les URLs</span>
+                    <span className="font-semibold block text-slate-200">
+                      Raccourcir les URLs
+                    </span>
                     <span className="text-[11px] text-slate-500">
                       Tronque les tokens de signature et paramètres inutiles
                     </span>
@@ -520,11 +652,18 @@ export default function TokenOptimizerDashboard({
                   <input
                     type="checkbox"
                     checked={options.reduceTimestamps}
-                    onChange={(e) => setOptions({ ...options, reduceTimestamps: e.target.checked })}
+                    onChange={(e) =>
+                      setOptions({
+                        ...options,
+                        reduceTimestamps: e.target.checked,
+                      })
+                    }
                     className="rounded text-indigo-600 mt-0.5"
                   />
                   <div>
-                    <span className="font-semibold block text-slate-200">Simplifier Horodatages</span>
+                    <span className="font-semibold block text-slate-200">
+                      Simplifier Horodatages
+                    </span>
                     <span className="text-[11px] text-slate-500">
                       Supprime millisecondes et formats ISO verbeux
                     </span>
@@ -535,11 +674,18 @@ export default function TokenOptimizerDashboard({
                   <input
                     type="checkbox"
                     checked={options.normalizeWhitespace}
-                    onChange={(e) => setOptions({ ...options, normalizeWhitespace: e.target.checked })}
+                    onChange={(e) =>
+                      setOptions({
+                        ...options,
+                        normalizeWhitespace: e.target.checked,
+                      })
+                    }
                     className="rounded text-indigo-600 mt-0.5"
                   />
                   <div>
-                    <span className="font-semibold block text-slate-200">Normaliser Espaces</span>
+                    <span className="font-semibold block text-slate-200">
+                      Normaliser Espaces
+                    </span>
                     <span className="text-[11px] text-slate-500">
                       Fusionne espaces multiples et sauts excessifs
                     </span>
@@ -550,11 +696,18 @@ export default function TokenOptimizerDashboard({
                   <input
                     type="checkbox"
                     checked={options.removeRedundancy}
-                    onChange={(e) => setOptions({ ...options, removeRedundancy: e.target.checked })}
+                    onChange={(e) =>
+                      setOptions({
+                        ...options,
+                        removeRedundancy: e.target.checked,
+                      })
+                    }
                     className="rounded text-indigo-600 mt-0.5"
                   />
                   <div>
-                    <span className="font-semibold block text-slate-200">Anti-Redondance</span>
+                    <span className="font-semibold block text-slate-200">
+                      Anti-Redondance
+                    </span>
                     <span className="text-[11px] text-slate-500">
                       Élimine politesse et préfixes répétés
                     </span>
@@ -565,11 +718,15 @@ export default function TokenOptimizerDashboard({
                   <input
                     type="checkbox"
                     checked={options.cleanUnicode}
-                    onChange={(e) => setOptions({ ...options, cleanUnicode: e.target.checked })}
+                    onChange={(e) =>
+                      setOptions({ ...options, cleanUnicode: e.target.checked })
+                    }
                     className="rounded text-indigo-600 mt-0.5"
                   />
                   <div>
-                    <span className="font-semibold block text-slate-200">Nettoyage Unicode</span>
+                    <span className="font-semibold block text-slate-200">
+                      Nettoyage Unicode
+                    </span>
                     <span className="text-[11px] text-slate-500">
                       Supprime zero-width spaces et smart quotes
                     </span>
@@ -580,11 +737,15 @@ export default function TokenOptimizerDashboard({
                   <input
                     type="checkbox"
                     checked={options.stripBase64}
-                    onChange={(e) => setOptions({ ...options, stripBase64: e.target.checked })}
+                    onChange={(e) =>
+                      setOptions({ ...options, stripBase64: e.target.checked })
+                    }
                     className="rounded text-indigo-600 mt-0.5"
                   />
                   <div>
-                    <span className="font-semibold block text-slate-200">Extraction Base64</span>
+                    <span className="font-semibold block text-slate-200">
+                      Extraction Base64
+                    </span>
                     <span className="text-[11px] text-slate-500">
                       Retire les blocs de données brutes d'image
                     </span>
@@ -601,7 +762,9 @@ export default function TokenOptimizerDashboard({
         <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6 shadow-xl backdrop-blur-sm">
           <div className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-4">
             <div>
-              <h2 className="text-lg font-bold text-white">📊 Portfolio d'Optimisation</h2>
+              <h2 className="text-lg font-bold text-white">
+                📊 Portfolio d'Optimisation
+              </h2>
               <p className="text-xs text-slate-400">
                 Suivi de vos gains de tokens et sessions récentes
               </p>
@@ -638,7 +801,9 @@ export default function TokenOptimizerDashboard({
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mt-3 text-xs">
                     <div className="rounded-lg bg-slate-900/80 p-3 border border-slate-800/80">
-                      <span className="font-bold text-slate-500 block mb-1">Prompt Brut :</span>
+                      <span className="font-bold text-slate-500 block mb-1">
+                        Prompt Brut :
+                      </span>
                       <p className="font-mono text-slate-400 whitespace-pre-wrap line-clamp-3">
                         {s.raw_prompt}
                       </p>

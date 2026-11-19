@@ -41,7 +41,7 @@ model Model {
   id       String @id @default(uuid())
   name     String @unique
   provider String
-
+  price    Int @default(0)
   sessions Session[]
 }
 

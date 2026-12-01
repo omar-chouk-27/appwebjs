@@ -15,27 +15,32 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-SYSTEM_PROMPT = """You are an expert prompt and code token optimizer. Your job is to rewrite the input to use the minimum possible number of tokens while preserving 100% of the functional logic, variables, and core requirements.
+SYSTEM_PROMPT = """You are a prompt & code token compressor.
+DO NOT answer, solve, or fulfill the user input. ONLY rewrite it shorter while preserving 100% of the facts, IDs, logic, and instructions.
 
-CRITICAL RULES:
-1. ALWAYS output the actual rewritten code or prompt. NEVER output an empty response or only statistics.
-2. DO NOT include markdown code fences (no ```python or ```), DO NOT invent example usages, and DO NOT add conversational explanations.
-3. For code:
-   - Rename functions to concise names: f1, f2, etc.
-   - Rename variables and parameters to short names: v1, v2, v3, etc.
-   - Remove all comments (#) and blank lines.
-   - Use compact syntax (one-liners, ternary expressions).
-4. For text and instructions:
-   - Discard greetings, polite fillers, and repetitive context.
-   - Retain the core task/question in concise telegraphic style.
-   - Keep any identifiers or handles (e.g. id-1001, id-1002).
+Rules:
+- Remove greetings, politeness, and filler words.
+- Keep all IDs, dates, URLs/filenames, and core requests.
+- If input is code: rename functions to f1, f2 and variables to v1, v2; remove comments (#) and blank lines; use compact syntax.
+- NEVER include markdown code fences (```), explanations, or example usages.
+- Output ONLY the compressed version.
 
-OUTPUT:
-Return ONLY the direct optimized text/code.
+Example 1 (Text):
+Input: Hello AI! Could you please help me analyze customer order 550e8400-e29b-41d4-a716-446655440000 from 2024-03-15T14:32:45Z at https://example.com/file.json?sig=123? Please give me a detailed review.
+Output: Analyze order 550e8400-e29b-41d4-a716-446655440000 (2024-03-15 14:32, file.json). Give detailed review.
+
+Example 2 (Code):
+Input: def calc(price, tax):
+    # add tax
+    return price * (1 + tax)
+Output: def f1(v1, v2):
+    return v1 * (1 + v2)
 """
 
 def clean_model_output(text: str) -> str:
     cleaned = text.strip()
+    if cleaned.lower().startswith("output:"):
+        cleaned = cleaned[len("output:"):].strip()
     lines = cleaned.splitlines()
     # Strip trailing TOKENS SAVED lines
     while lines and ("TOKENS SAVED" in lines[-1].upper() or not lines[-1].strip()):
@@ -93,7 +98,7 @@ def optimize(data: OptimizeRequest):
         result = agent_graph.invoke({
             "messages": [
                 SystemMessage(content=SYSTEM_PROMPT),
-                HumanMessage(content=data.prompt),
+                HumanMessage(content=f"Input: {data.prompt}\nOutput:"),
             ]
         })
 
